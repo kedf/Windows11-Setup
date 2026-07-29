@@ -26,7 +26,7 @@ function Write-Log {
         [Parameter(Mandatory = $true)]
         [string]$Message,
 
-        [ValidateSet('INFO', 'WARN', 'ERROR', 'CHOCO')]
+        [ValidateSet('INFO', 'WARN', 'ERROR')]
         [string]$Level = 'INFO'
     )
 
@@ -36,7 +36,6 @@ function Write-Log {
     $color = switch ($Level) {
         'WARN' { 'Yellow' }
         'ERROR' { 'Red' }
-        'CHOCO' { 'DarkGray' }
         default { 'Gray' }
     }
 
@@ -167,39 +166,45 @@ function Install-Packages {
         [string]$ChocolateyPath
     )
 
-    Write-Log 'Installing the packages declared in packages.config.'
+    foreach ($package in $expectedPackages) {
+        $packageLogName = 'chocolatey-{0}-{1}-{2}.log' -f $package.Replace('.', '-'), $timestamp, $PID
+        $packageLogPath = Join-Path $logsDirectory $packageLogName
 
-    $arguments = @(
-        'install'
-        $packagesConfig
-        '--yes'
-        '--no-progress'
-        '--limit-output'
-        '--use-package-exit-codes'
-    )
+        Write-Log "Installing package '$package'."
+        Write-Log "Chocolatey log for '$package': $packageLogPath"
 
-    & $ChocolateyPath @arguments 2>&1 | ForEach-Object {
-        Write-Log -Level 'CHOCO' -Message ([string]$_)
+        $arguments = @(
+            'install'
+            $package
+            '--yes'
+            '--execution-timeout=900'
+            '--use-package-exit-codes'
+            "--log-file=$packageLogPath"
+        )
+
+        & $ChocolateyPath @arguments
+        $exitCode = [int]$LASTEXITCODE
+
+        switch ($exitCode) {
+            0 {
+                Write-Log "Package '$package' completed successfully."
+            }
+            1641 {
+                Write-Log -Level 'WARN' -Message "Package '$package' reported that a restart was initiated. No additional restart will be requested by this setup."
+                return 3010
+            }
+            3010 {
+                Write-Log -Level 'WARN' -Message "Package '$package' requires a manual restart."
+                return 3010
+            }
+            default {
+                throw "Package '$package' failed with Chocolatey exit code $exitCode."
+            }
+        }
     }
-    $exitCode = [int]$LASTEXITCODE
 
-    switch ($exitCode) {
-        0 {
-            Write-Log 'Chocolatey completed successfully.'
-            return 0
-        }
-        1641 {
-            Write-Log -Level 'WARN' -Message 'A package reported that a restart was initiated. No additional restart will be requested by this setup.'
-            return 3010
-        }
-        3010 {
-            Write-Log -Level 'WARN' -Message 'A package requires a manual restart.'
-            return 3010
-        }
-        default {
-            throw "Chocolatey failed with exit code $exitCode."
-        }
-    }
+    Write-Log 'All Chocolatey packages completed successfully.'
+    return 0
 }
 
 Write-Log 'Windows 11 software setup started.'

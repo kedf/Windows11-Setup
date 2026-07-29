@@ -31,6 +31,8 @@ Chocolatey resolves the current package versions from the sources configured on 
 5. Approve the User Account Control prompt.
 6. Review the result in the console. Logs are written to the local `logs` folder.
 
+Each package is displayed and installed separately with live Chocolatey output. A dedicated Chocolatey log is created for every package, and each package installation is limited to 15 minutes.
+
 You can run the setup again. Chocolatey leaves packages that are already installed in place.
 
 ### What the setup does
@@ -92,6 +94,8 @@ Chocolatey récupère les versions courantes depuis les sources configurées sur
 4. Double-cliquer sur `setup.bat`.
 5. Accepter la demande du contrôle de compte utilisateur.
 6. Consulter le résultat dans la console. Les journaux sont écrits dans le dossier local `logs`.
+
+Chaque paquet est affiché et installé séparément avec la sortie Chocolatey en direct. Un journal Chocolatey dédié est créé pour chaque paquet et chaque installation est limitée à 15 minutes.
 
 Le setup peut être relancé. Chocolatey laisse en place les paquets déjà installés.
 
