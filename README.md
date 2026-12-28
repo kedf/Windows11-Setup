@@ -12,6 +12,7 @@ Install a small, explicit Chocolatey package set on a fresh Windows 11 computer.
 - `adobereader`
 - `temurin21jre`
 - `anydesk.install`
+- `linkus-desktop-client`
 
 Chocolatey resolves the current package versions from the sources configured on the computer. This repository does not pin versions and never runs `choco upgrade all`.
 
@@ -96,6 +97,7 @@ Installe une petite liste explicite de paquets Chocolatey sur un nouveau poste W
 - `adobereader`
 - `temurin21jre`
 - `anydesk.install`
+- `linkus-desktop-client`
 
 Chocolatey récupère les versions courantes depuis les sources configurées sur le poste. Ce dépôt ne fixe aucune version et n’exécute jamais `choco upgrade all`.
 

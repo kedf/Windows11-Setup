@@ -17,6 +17,7 @@ $expectedPackages = @(
     'adobereader'
     'temurin21jre'
     'anydesk.install'
+    'linkus-desktop-client'
 )
 $powerSchemesKey = 'HKLM:\SYSTEM\CurrentControlSet\Control\Power\User\PowerSchemes'
 $lidCloseSubGroupGuid = '4f971e89-eebd-4455-a8de-9e59040e7347'
