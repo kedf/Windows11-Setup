@@ -17,7 +17,11 @@ $expectedPackages = @(
     'adobereader'
     'temurin21jre'
     'anydesk.install'
+    'linkus-desktop-client'
 )
+$powerSchemesKey = 'HKLM:\SYSTEM\CurrentControlSet\Control\Power\User\PowerSchemes'
+$lidCloseSubGroupGuid = '4f971e89-eebd-4455-a8de-9e59040e7347'
+$lidCloseSettingGuid = '5ca83367-6e45-459f-a27b-476b1d01c936'
 
 New-Item -ItemType Directory -Path $logsDirectory -Force | Out-Null
 
@@ -94,6 +98,119 @@ function Assert-PackagesConfig {
     }
 
     Write-Log "Validated package manifest: $($expectedPackages -join ', ')."
+}
+
+function Format-LidCloseAction {
+    param(
+        [AllowNull()]
+        [object]$Value
+    )
+
+    if ($null -eq $Value) {
+        return 'not configured (Windows default)'
+    }
+
+    switch ([int]$Value) {
+        0 { return 'Do nothing' }
+        1 { return 'Sleep' }
+        2 { return 'Hibernate' }
+        3 { return 'Shut down' }
+        default { return "unknown value $Value" }
+    }
+}
+
+function Get-ActivePowerSchemeGuid {
+    try {
+        $property = Get-ItemProperty -LiteralPath $powerSchemesKey -Name 'ActivePowerScheme' -ErrorAction Stop
+    }
+    catch {
+        throw 'The active power scheme could not be read from the registry.'
+    }
+
+    $schemeGuid = ([string]$property.ActivePowerScheme).Trim()
+    if ($schemeGuid -notmatch '^[0-9a-fA-F]{8}(-[0-9a-fA-F]{4}){3}-[0-9a-fA-F]{12}$') {
+        throw "Unexpected active power scheme identifier: '$schemeGuid'."
+    }
+
+    return $schemeGuid
+}
+
+function Get-LidCloseActionOnAcPower {
+    param(
+        [Parameter(Mandatory = $true)]
+        [string]$SchemeGuid
+    )
+
+    $settingKey = '{0}\{1}\{2}\{3}' -f $powerSchemesKey, $SchemeGuid, $lidCloseSubGroupGuid, $lidCloseSettingGuid
+    if (-not (Test-Path -LiteralPath $settingKey)) {
+        return $null
+    }
+
+    $property = Get-ItemProperty -LiteralPath $settingKey -Name 'ACSettingIndex' -ErrorAction SilentlyContinue
+    if ($null -eq $property) {
+        return $null
+    }
+
+    return [int]$property.ACSettingIndex
+}
+
+function Invoke-PowerCfg {
+    param(
+        [Parameter(Mandatory = $true)]
+        [string[]]$Arguments
+    )
+
+    $powerCfgExecutable = Join-Path $env:SystemRoot 'System32\powercfg.exe'
+    if (-not (Test-Path -LiteralPath $powerCfgExecutable -PathType Leaf)) {
+        throw "powercfg.exe was not found: $powerCfgExecutable"
+    }
+
+    Write-Log ('Running: powercfg.exe {0}' -f ($Arguments -join ' '))
+    $output = & $powerCfgExecutable @Arguments 2>&1
+    $exitCode = [int]$LASTEXITCODE
+
+    foreach ($line in @($output)) {
+        $text = ([string]$line).Trim()
+        if (-not [string]::IsNullOrWhiteSpace($text)) {
+            Write-Log "powercfg: $text"
+        }
+    }
+
+    if ($exitCode -ne 0) {
+        throw ('powercfg.exe {0} failed with exit code {1}.' -f $Arguments[0], $exitCode)
+    }
+}
+
+function Test-LaptopComputer {
+    $battery = Get-CimInstance -ClassName Win32_Battery -ErrorAction SilentlyContinue
+    return ($null -ne $battery)
+}
+
+function Set-LidCloseActionOnAcPower {
+    if (-not (Test-LaptopComputer)) {
+        Write-Log 'No battery detected: the computer has no lid, the lid-close action is left untouched.'
+        return
+    }
+
+    $schemeGuid = Get-ActivePowerSchemeGuid
+    $currentValue = Get-LidCloseActionOnAcPower -SchemeGuid $schemeGuid
+
+    if ($currentValue -eq 0) {
+        Write-Log "Lid close action on AC power is already 'Do nothing'."
+        return
+    }
+
+    Write-Log ("Lid close action on AC power is currently '{0}'. Applying 'Do nothing'." -f (Format-LidCloseAction -Value $currentValue))
+
+    Invoke-PowerCfg -Arguments @('/setacvalueindex', $schemeGuid, 'SUB_BUTTONS', 'LIDACTION', '0')
+    Invoke-PowerCfg -Arguments @('/setactive', $schemeGuid)
+
+    $updatedValue = Get-LidCloseActionOnAcPower -SchemeGuid $schemeGuid
+    if ($updatedValue -ne 0) {
+        throw ("The lid close action on AC power could not be applied. Current value: '{0}'." -f (Format-LidCloseAction -Value $updatedValue))
+    }
+
+    Write-Log "Lid close action on AC power is now 'Do nothing'. The battery (DC) action is unchanged."
 }
 
 function Get-ChocolateyPath {
@@ -239,6 +356,14 @@ try {
 catch {
     Write-Log -Level 'ERROR' -Message $_.Exception.Message
     exit 30
+}
+
+try {
+    Set-LidCloseActionOnAcPower
+}
+catch {
+    Write-Log -Level 'ERROR' -Message $_.Exception.Message
+    exit 40
 }
 
 if ($installExitCode -eq 3010) {
